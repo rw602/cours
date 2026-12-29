@@ -1,0 +1,4 @@
+# Ne pas exposer le dossier Git, les notes ni les scripts internes
+RedirectMatch 404 /\.git
+RedirectMatch 404 /README\.md$
+RedirectMatch 404 /lib\.php$
