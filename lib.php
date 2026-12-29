@@ -1,6 +1,7 @@
 <?php
 // Mes cours : lecture d'un dossier partagé de Nuage (Nextcloud), sans rien copier.
 // Le mot de passe du partage n'est jamais écrit en clair : il est chiffré avec un jeton que seul l'appareil possède.
+ini_set('display_errors', '0'); // un avertissement ne doit jamais se mêler aux réponses
 const SESSION = 3600;            // un ordinateur se reverrouille après 1 h sans activité
 const APPAREIL = 180 * 86400;    // un appareil personnel reste reconnu 180 jours après sa dernière visite
 const QR = 180;                  // durée d'un QR code
@@ -90,14 +91,14 @@ function cache($n) {
 function req($c, $mdp, $seg, $opt) {
     [$h, $b, $u] = dav($c);
     $x = curl_init($h . $b . '/' . implode('/', array_map('rawurlencode', $seg)));
-    curl_setopt_array($x, $opt + [CURLOPT_USERPWD => $u . ':' . $mdp, CURLOPT_HTTPAUTH => CURLAUTH_BASIC, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 30, CURLOPT_FOLLOWLOCATION => false, CURLOPT_USERAGENT => 'MesCours/1.0']);
+    curl_setopt_array($x, $opt + [CURLOPT_USERPWD => $u . ':' . $mdp, CURLOPT_HTTPAUTH => CURLAUTH_BASIC, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 15, CURLOPT_FOLLOWLOCATION => false, CURLOPT_USERAGENT => 'MesCours/1.0']);
     return $x;
 }
 /** Renvoie [code HTTP, liste]. */
 function lister($c, $mdp, $seg) {
     $x = req($c, $mdp, $seg, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => 'PROPFIND', CURLOPT_HTTPHEADER => ['Depth: 1', 'Content-Type: application/xml', 'X-Requested-With: XMLHttpRequest'],
         CURLOPT_POSTFIELDS => '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>']);
-    $r = curl_exec($x); $code = curl_getinfo($x, CURLINFO_RESPONSE_CODE); curl_close($x);
+    $r = curl_exec($x); $code = curl_getinfo($x, CURLINFO_RESPONSE_CODE); if ($r === false) $GLOBALS['souci'] = curl_error($x);
     if ($code !== 207) return [$code, []];
     $d = new DOMDocument();
     if (!@$d->loadXML($r, LIBXML_NONET)) return [502, []];
@@ -118,7 +119,7 @@ function lister($c, $mdp, $seg) {
 /** Essaie un lien et un mot de passe. Renvoie [code, version]. */
 function essayer($c, $mdp) {
     $der = 0;
-    foreach ([1, 2] as $v) { [$code] = lister(['v' => $v] + $c, $mdp, []); if ($code === 207) return [207, $v]; if ($code === 401 || $der === 0) $der = $code; }
+    foreach ([1, 2] as $v) { [$code] = lister(['v' => $v] + $c, $mdp, []); if ($code === 207) return [207, $v]; if ($code === 401 || $der === 0) $der = $code; if ($code === 0) break; }
     return [$der, 0];
 }
 function envoyer_fichier($c, $mdp, $seg, $tel) {
@@ -139,6 +140,6 @@ function envoyer_fichier($c, $mdp, $seg, $tel) {
                 if ($taille !== null) header('Content-Length: ' . $taille); }
             echo $d; flush(); return strlen($d); }]);
     while (ob_get_level()) ob_end_clean();
-    curl_exec($x); curl_close($x);
+    curl_exec($x);
     if (!$lance) { if ($code === 200) { header('Content-Type: text/plain; charset=utf-8'); return; } http_response_code($code === 404 ? 404 : 502); header('Content-Type: text/plain; charset=utf-8'); echo $code === 404 ? 'Fichier introuvable dans Nuage.' : 'Nuage ne répond pas correctement (code ' . $code . ').'; }
 }

@@ -1,7 +1,8 @@
 <?php
 require __DIR__ . '/lib.php';
 header('Cache-Control: no-store'); header('X-Content-Type-Options: nosniff'); header('Referrer-Policy: no-referrer'); header('X-Frame-Options: DENY');
-function fin($v, $code = 200) { http_response_code($code); header('Content-Type: application/json; charset=utf-8'); echo json_encode($v, JSON_UNESCAPED_UNICODE); exit; }
+function fin($v, $code = 200) { http_response_code($code); header('Content-Type: application/json; charset=utf-8'); echo json_encode($v, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE); exit; }
+register_shutdown_function(function () { $e = error_get_last(); if ($e && in_array($e['type'], [E_ERROR, E_PARSE, E_COMPILE_ERROR, E_CORE_ERROR]) && !headers_sent()) fin(['e' => 'php', 'info' => strtok(str_replace(__DIR__, '', $e['message']), "\n")], 500); });
 $dir = data_dir(); if (!$dir) fin(['e' => 'dossier'], 500);
 $cfg = jlire("$dir/lien.json");
 
@@ -12,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $s = is_string($_GET['l']) ? chemin($_GET['l']) : null; if ($s === null) fin(['e' => 'chemin'], 404);
         [$code, $l] = lister($cfg, $a['mdp'], $s);
         if ($code === 401) { @unlink($a['f']); fin(['e' => 'verrou'], 401); } // mot de passe changé dans Nuage
-        if ($code !== 207) fin(['e' => $code === 404 ? 'absent' : 'nuage', 'code' => $code], $code === 404 ? 404 : 502);
+        if ($code !== 207) fin(['e' => $code === 404 ? 'absent' : 'nuage', 'code' => $code, 'info' => $GLOBALS['souci'] ?? ''], $code === 404 ? 404 : 502);
         fin(['l' => $l, 'fin' => $a['type'] === 's' ? $a['exp'] : 0]);
     }
     if (isset($_GET['f'])) { $s = is_string($_GET['f']) ? chemin($_GET['f']) : null; if (!$s) fin(['e' => 'chemin'], 404); envoyer_fichier($cfg, $a['mdp'], $s, isset($_GET['d'])); exit; }
@@ -30,7 +31,7 @@ case 'config': // premier réglage, ou changement de lien depuis un appareil dé
     $m = $txt('mdp'); if ($m === '') fin(['e' => 'mdp'], 403);
     [$code, $v] = essayer($c, $m);
     if ($code === 401) { essai($dir, true); fin(['e' => 'mdp'], 403); }
-    if ($code !== 207) fin(['e' => 'nuage', 'code' => $code], 502);
+    if ($code !== 207) fin(['e' => 'nuage', 'code' => $code, 'info' => $GLOBALS['souci'] ?? ''], 502);
     [$libre] = lister(['v' => $v] + $c, '', []); if ($libre === 207) fin(['e' => 'libre'], 400); // partage sans mot de passe
     if (!jecrire("$dir/lien.json", ['v' => $v] + $c)) fin(['e' => 'dossier'], 500);
     oublier($dir, 's'); creer_acces($dir, empty($q['perso']) ? 's' : 'd', $m); fin(['ok' => 1]);
@@ -40,7 +41,7 @@ case 'ouvrir':
     $m = $txt('mdp'); if ($m === '') fin(['e' => 'mdp'], 403);
     [$code] = lister($cfg, $m, []);
     if ($code === 401) { essai($dir, true); fin(['e' => 'mdp'], 403); }
-    if ($code !== 207) fin(['e' => 'nuage', 'code' => $code], 502);
+    if ($code !== 207) fin(['e' => 'nuage', 'code' => $code, 'info' => $GLOBALS['souci'] ?? ''], 502);
     creer_acces($dir, empty($q['perso']) ? 's' : 'd', $m); fin(['ok' => 1]);
 case 'fermer': oublier($dir, 's'); oublier($dir, 'd'); fin(['ok' => 1]);
 case 'toutfermer': if (!acces($dir, ['d'])) fin(['e' => 'verrou'], 401); foreach (glob("$dir/s-*.json") ?: [] as $f) @unlink($f); fin(['ok' => 1]);
