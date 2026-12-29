@@ -17,6 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         fin(['l' => $l, 'fin' => $a['type'] === 's' ? $a['exp'] : 0]);
     }
     if (isset($_GET['f'])) { $s = is_string($_GET['f']) ? chemin($_GET['f']) : null; if (!$s) fin(['e' => 'chemin'], 404); envoyer_fichier($cfg, $a['mdp'], $s, isset($_GET['d'])); exit; }
+    if (isset($_GET['z'])) { $s = is_string($_GET['z']) ? chemin($_GET['z']) : null; if (!$s) fin(['e' => 'chemin'], 404); envoyer_dossier($cfg, $a['mdp'], $s, in_array($_GET['t'] ?? '', ['pdf', 'tex'], true) ? $_GET['t'] : ''); exit; }
     fin(['e' => 'demande'], 400);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['HTTP_X_COURS'] ?? '') !== '1') fin(['e' => 'demande'], 400);

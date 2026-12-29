@@ -31,6 +31,7 @@ nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:0 0 12px -6px;
 .li svg{width:30px;height:30px;flex:none;color:var(--mut)}.li.d svg{color:light-dark(#a35a05,#f2bd6b)}.li.pdf svg{color:light-dark(#b3372b,#f09488)}.li.tex svg{color:light-dark(#2459b8,#9dbdf7)}
 .li .n{min-width:0;overflow-wrap:anywhere;font-weight:600}.li small{display:block;font-weight:400;color:var(--mut);font-size:13px}
 .li .tl{width:48px;height:48px;display:grid;place-items:center;border-radius:12px;margin-right:6px;flex:none}.li .tl svg{width:22px;height:22px;color:var(--mut)}.li .tl:hover{background:var(--tint)}
+#zip{margin-bottom:12px}#zip svg{width:20px;height:20px}
 .vide{padding:34px 18px;text-align:center;color:var(--mut)}.bas{margin-top:18px;display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;color:var(--mut);font-size:14px;align-items:center}
 @media(max-width:560px){.carte{padding:22px 18px}h1{font-size:20px}}
 </style></head><body>
@@ -45,7 +46,7 @@ nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:0 0 12px -6px;
 <section id="v-auto" hidden><div class="carte"><h2>Déverrouiller l'ordinateur ?</h2><p>Vérifier que l'ordinateur affiche bien ce numéro.</p><div class="num"><b id="num2"></b></div><p class="err" role="alert"></p><button class="pri" id="oui">Déverrouiller</button><button id="non">Annuler</button></div></section>
 <section id="v-fait" hidden><div class="carte" style="text-align:center"><h2>Ordinateur déverrouillé</h2><p>Il se reverrouille après une heure sans activité.</p><a class="b" href="#/">Voir mes cours ici</a></div></section>
 <section id="v-ouvert" hidden><nav id="fil" aria-label="Dossier"></nav><div class="outils"><input id="cherche" type="search" placeholder="Filtrer ce dossier" aria-label="Filtrer ce dossier"><div class="seg" role="group" aria-label="Type de fichier"><button data-t="" aria-pressed="true">Tout</button><button data-t="pdf" aria-pressed="false">PDF</button><button data-t="tex" aria-pressed="false">TeX</button></div></div>
-<div id="liste"></div><div class="bas"><span id="info"></span><button class="lien" id="tout" hidden>Verrouiller tous les ordinateurs</button><button class="lien" id="chg" hidden>Changer de partage</button></div></section>
+<a class="b" id="zip" hidden></a><div id="liste"></div><div class="bas"><span id="info"></span><button class="lien" id="tout" hidden>Verrouiller tous les ordinateurs</button><button class="lien" id="chg" hidden>Changer de partage</button></div></section>
 </main>
 <script src="qrcode.js"></script><script>
 {
@@ -83,16 +84,19 @@ const oct=n=>n<1024?n+' o':n<1048576?Math.round(n/1024)+' Ko':(n/1048576).toFixe
 const lien=p=>'#/'+p.split('/').map(encodeURIComponent).join('/');
 async function dossier(p){const n=++num,chg=p!==ici;ici=p;if(chg){$('#cherche').value='';scrollTo(0,0)}
   const s=p?p.split('/'):[];$('#fil').innerHTML=(s.length?`<a href="#/" aria-label="Accueil">${I.mai}</a>`:`<b>Tous les dossiers</b>`)+s.map((x,i)=>`<span>›</span>`+(i<s.length-1?`<a href="${lien(s.slice(0,i+1).join('/'))}">${esc(x)}</a>`:`<b>${esc(x)}</b>`)).join('');
-  if(chg||!L.length){L=[];$('#liste').innerHTML='<p class="vide">Chargement…</p>'}
+  if(chg||!L.length){L=[];$('#zip').hidden=true;$('#liste').innerHTML='<p class="vide">Chargement…</p>'}
   const r=await get('l='+encodeURIComponent(p));if(n!==num)return;if(r.e==='verrou')return aller();if(r.e){$('#liste').innerHTML=`<p class="vide">${r.e==='absent'?'Dossier introuvable.':esc(msg(r))}</p>`;return}
   L=r.l.sort((a,b)=>b.d-a.d||a.n.localeCompare(b.n,'fr',{numeric:true,sensitivity:'base'}));fin=r.fin;montrer()}
-function montrer(){const q=$('#cherche').value.trim().toLocaleLowerCase('fr'),l=L.filter(x=>(x.d||!type||(type==='tex'?['tex','sty'].includes(ext(x.n)):ext(x.n)===type))&&(!q||x.n.toLocaleLowerCase('fr').includes(q)));
+const zip=p=>'api.php?z='+encodeURIComponent(p)+(type?'&t='+type:''),sorte=()=>type==='pdf'?' (PDF seulement)':type==='tex'?' (TeX seulement)':'';
+function montrer(){const Z=$('#zip');Z.hidden=!ici||!L.length;if(ici){Z.href=zip(ici);Z.innerHTML=I.tel+'Télécharger ce dossier'+sorte()}
+  const q=$('#cherche').value.trim().toLocaleLowerCase('fr'),l=L.filter(x=>(x.d||!type||(type==='tex'?['tex','sty'].includes(ext(x.n)):ext(x.n)===type))&&(!q||x.n.toLocaleLowerCase('fr').includes(q)));
   $('#liste').innerHTML=l.map(x=>{const p=(ici?ici+'/':'')+x.n,e=ext(x.n),u='api.php?f='+encodeURIComponent(p);
-    if(x.d)return`<div class="li d"><a href="${lien(p)}">${I.dos}<span class="n">${esc(x.n)}</span></a></div>`;
+    if(x.d)return`<div class="li d"><a href="${lien(p)}">${I.dos}<span class="n">${esc(x.n)}</span></a><a class="tl" data-zip href="${zip(p)}" aria-label="Télécharger le dossier ${esc(x.n)}" title="Télécharger le dossier${sorte()}">${I.tel}</a></div>`;
     const c=e==='pdf'?'pdf':['tex','sty','cls'].includes(e)?'tex':['png','jpg','jpeg','webp','gif'].includes(e)?'img':'fic';
     return`<div class="li ${c}"><a href="${u}" target="_blank" rel="noopener">${I[c]}<span class="n">${esc(x.n)}<small>${oct(x.t)}${x.m?' · '+new Date(x.m*1000).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'}):''}</small></span></a><a class="tl" href="${u}&d=1" aria-label="Télécharger ${esc(x.n)}" title="Télécharger">${I.tel}</a></div>`}).join('')||`<p class="vide">${L.length?'Aucun résultat.':'Dossier vide.'}</p>`;
   $('#info').textContent=fin?'Verrouillage après 1 h sans activité':''}
 $('#cherche').oninput=montrer;
+$('#v-ouvert').addEventListener('click',e=>{if(e.target.closest('#zip,[data-zip]'))$('#info').textContent='Téléchargement lancé : un gros dossier peut prendre quelques minutes.'});
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{type=b.dataset.t;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));montrer()});
 $('#verrou').onclick=async()=>{if(etat.perso&&!confirm('Cet appareil ne sera plus reconnu : le mot de passe sera demandé la prochaine fois. Verrouiller ?'))return;await post('fermer');history.replaceState(null,'','#/');aller()};
 $('#tout').onclick=async()=>{const r=await post('toutfermer');$('#info').textContent=r.ok?'Ordinateurs verrouillés':msg(r)};

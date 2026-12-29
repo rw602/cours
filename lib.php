@@ -143,3 +143,58 @@ function envoyer_fichier($c, $mdp, $seg, $tel) {
     curl_exec($x);
     if (!$lance) { if ($code === 200) { header('Content-Type: text/plain; charset=utf-8'); return; } http_response_code($code === 404 ? 404 : 502); header('Content-Type: text/plain; charset=utf-8'); echo $code === 404 ? 'Fichier introuvable dans Nuage.' : 'Nuage ne répond pas correctement (code ' . $code . ').'; }
 }
+
+/* ---- dossier entier : zip fabriqué et envoyé au fil de la lecture, sans fichier temporaire ---- */
+class Zip {
+    private $pos = 0; private $index = ''; public $n = 0; private $c;
+    private function out($s) { $this->pos += strlen($s); echo $s; }
+    function debut($nom, $t) {
+        $d = new DateTime('@' . ($t ?: time())); $d->setTimezone(new DateTimeZone('Europe/Paris'));
+        $h = ((int)$d->format('G') << 11) | ((int)$d->format('i') << 5) | ((int)$d->format('s') >> 1);
+        $j = ((max(1980, (int)$d->format('Y')) - 1980) << 9) | ((int)$d->format('n') << 5) | (int)$d->format('j');
+        $this->c = ['nom' => $nom, 'h' => $h, 'j' => $j, 'pos' => $this->pos, 'crc' => hash_init('crc32b'), 'z' => deflate_init(ZLIB_ENCODING_RAW, ['level' => 1]), 't' => 0, 'tc' => 0];
+        $this->out(pack('VvvvvvVVVvv', 0x04034b50, 20, 0x0808, 8, $h, $j, 0, 0, 0, strlen($nom), 0) . $nom);
+    }
+    private function bloc($s, $m) { $z = deflate_add($this->c['z'], $s, $m); $this->c['tc'] += strlen($z); $this->out($z); }
+    function data($s) { hash_update($this->c['crc'], $s); $this->c['t'] += strlen($s); $this->bloc($s, ZLIB_NO_FLUSH); }
+    function fin() {
+        $this->bloc('', ZLIB_FINISH); $c = $this->c; $crc = hexdec(hash_final($c['crc'])); $this->n++;
+        $this->out(pack('VVVV', 0x08074b50, $crc, $c['tc'], $c['t']));
+        $this->index .= pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0x0808, 8, $c['h'], $c['j'], $crc, $c['tc'], $c['t'], strlen($c['nom']), 0, 0, 0, 0, 0, $c['pos']) . $c['nom'];
+        flush();
+    }
+    function texte($nom, $s) { $this->debut($nom, 0); $this->data($s); $this->fin(); }
+    function taille() { return $this->pos; }
+    function clore() { $p = $this->pos; $l = strlen($this->index); $this->out($this->index . pack('VvvvvVVv', 0x06054b50, 0, 0, $this->n, $this->n, $l, $p, 0)); flush(); }
+}
+/** $type : '' (tout), 'pdf' ou 'tex' (.tex et .sty). */
+function envoyer_dossier($c, $mdp, $seg, $type) {
+    [$code, $l] = lister($c, $mdp, $seg); // vérifie l'accès avant d'annoncer un zip
+    if ($code !== 207) { http_response_code($code === 404 ? 404 : 502); header('Content-Type: text/plain; charset=utf-8'); echo $code === 404 ? 'Dossier introuvable dans Nuage.' : "Nuage ne répond pas correctement (code $code)."; return; }
+    @set_time_limit(0); @ini_set('zlib.output_compression', '0');
+    while (ob_get_level()) ob_end_clean();
+    $nom = end($seg); header('Content-Type: application/zip'); header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($nom . '.zip')); header('X-Accel-Buffering: no');
+    $z = new Zip(); $rate = [];
+    $va = function ($seg, $dans, $l) use (&$va, $c, $mdp, $type, $z, &$rate) {
+        usort($l, fn($a, $b) => $a['d'] <=> $b['d'] ?: strnatcasecmp($a['n'], $b['n'])); // les fichiers d'abord
+        foreach ($l as $f) {
+            $s = [...$seg, $f['n']]; $p = $dans . '/' . $f['n'];
+            if ($f['d']) { [$code, $m] = lister($c, $mdp, $s); if ($code !== 207) $rate[] = "$p/"; else $va($s, $p, $m); continue; }
+            $e = strtolower(pathinfo($f['n'], PATHINFO_EXTENSION));
+            if ($type === 'pdf' && $e !== 'pdf' || $type === 'tex' && !in_array($e, ['tex', 'sty'])) continue;
+            if ($z->taille() + $f['t'] > 2e9 || $z->n > 60000) { $rate[] = $p . ' (zip trop volumineux)'; continue; }
+            $code = 0; $ouvert = false; $recu = 0;
+            $x = req($c, $mdp, $s, [CURLOPT_HTTPHEADER => ['X-Requested-With: XMLHttpRequest'], CURLOPT_TIMEOUT => 300,
+                CURLOPT_HEADERFUNCTION => function ($x, $h) use (&$code) { if (preg_match('~^HTTP/\S+ (\d+)~', $h, $m)) $code = (int)$m[1]; return strlen($h); },
+                CURLOPT_WRITEFUNCTION => function ($x, $d) use (&$code, &$ouvert, &$recu, $z, $p, $f) { if ($code === 200) { if (!$ouvert) { $ouvert = true; $z->debut($p, $f['m']); } $recu += strlen($d); $z->data($d); } return strlen($d); }]);
+            $ok = curl_exec($x);
+            if ($code === 200 && !$ouvert) { $z->debut($p, $f['m']); $ouvert = true; }
+            if ($ouvert) $z->fin();
+            if (!$ok || $code !== 200 || $recu !== $f['t']) $rate[] = $p . ($ouvert ? ' (incomplet)' : '');
+        }
+    };
+    $va($seg, $nom, $l);
+    if ($rate) $z->texte($nom . '/_FICHIERS MANQUANTS.txt', "Fichiers non téléchargés :\r\n" . implode("\r\n", $rate) . "\r\n");
+    elseif (!$z->n) $z->texte($nom . '/_VIDE.txt', "Aucun fichier de ce type dans ce dossier.\r\n");
+    $z->clore();
+}
